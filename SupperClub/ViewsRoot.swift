@@ -321,10 +321,12 @@ struct VolumeSwitcher: View {
     }
 }
 
-/// Common chrome for a tab's page: black, the Volume switcher, pull to refresh (with the club's
-/// cap for a spinner), save errors.
+/// Common chrome for a tab's page: black, the Volume switcher (unless it's off), pull to refresh
+/// (with the club's cap for a spinner), save errors.
 struct ClubPage<Content: View>: View {
     let title: String
+    /// Off for a page that shows every Volume at once (Dinners).
+    var showsVolumeSwitcher = true
     @ViewBuilder let content: Content
     @Environment(ClubStore.self) private var store
     /// How far the page is pulled down past its top (including the gap held open while it
@@ -346,8 +348,10 @@ struct ClubPage<Content: View>: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(removing: .title)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    VolumeSwitcher()
+                if showsVolumeSwitcher {
+                    ToolbarItem(placement: .topBarLeading) {
+                        VolumeSwitcher()
+                    }
                 }
             }
             // Its own task: SwiftUI cancels the refresh action's task when the reload changes

@@ -2,11 +2,12 @@
 //  ViewsDinners.swift
 //  10PM Supper Club
 //
-//  The Volume's dinners as a gallery or on a dark map of the city; a dinner's page (cover and
-//  photos, where it ranks for the club and for each of you, everyone's category scores, note
-//  and best dish, guests' average, the address); adding a dinner (find it with Apple Maps, pick
-//  the date and who was there, add a cover); and a guest's own scores. Only members add, edit,
-//  rank and write notes; guests look, and score dinners the club has rated.
+//  Every Volume's dinners in one gallery (newest Volume first, each under its label) or on a
+//  dark map of the city; a dinner's page (cover and photos, where it ranks for the club and for
+//  each of you, everyone's category scores, note and best dish, guests' average, the address);
+//  adding a dinner (find it with Apple Maps, pick the date and who was there, add a cover); and
+//  a guest's own scores. Only members add, edit, rank and write notes; guests look, and score
+//  dinners the club has rated.
 //
 
 import MapKit
@@ -21,25 +22,26 @@ struct DinnersView: View {
     @State private var adding = false
 
     var body: some View {
-        ClubPage(title: "Dinners") {
+        ClubPage(title: "Dinners", showsVolumeSwitcher: false) {
             Group {
                 if showsMap {
-                    DinnerMap(dinners: store.dinners)
+                    DinnerMap(dinners: store.dinnersByVolume.flatMap { $0.dinners })
                 } else {
                     ScrollView {
-                        if store.dinners.isEmpty {
+                        let sections = store.dinnersByVolume
+                        if sections.isEmpty {
                             EmptyState(title: "The table's set",
-                                       message: store.isMember ? "Add the first dinner of \(store.volume?.title ?? "the Volume")."
-                                                               : "The club hasn't been out this Volume yet.")
+                                       message: store.isMember ? "Add the club's first dinner." : "The club hasn't been out yet.")
                                 .padding(.top, 60)
                         }
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                            ForEach(store.dinners) { dinner in
-                                NavigationLink(value: dinner) { DinnerTile(dinner: dinner) }
-                                    .buttonStyle(.plain)
+                        // Every Volume in one scroll, newest first, each under its own label.
+                        LazyVStack(spacing: 0) {
+                            ForEach(sections) { section in
+                                VolumeSection(volume: section.volume, dinners: section.dinners)
                             }
                         }
-                        .padding(16)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 32)
                     }
                 }
             }
@@ -63,9 +65,42 @@ struct DinnersView: View {
     }
 }
 
+/// One Volume's dinners in the gallery: its label between thin rules, then its tiles.
+private struct VolumeSection: View {
+    let volume: Volume
+    let dinners: [Dinner]
+    @Environment(ClubStore.self) private var store
+
+    var body: some View {
+        // The club's rank within this Volume, for the dinners someone has placed.
+        let ranks: [String: Int] = Dictionary(uniqueKeysWithValues: store.standings(in: volume).enumerated()
+            .compactMap { index, row -> (String, Int)? in row.average == nil ? nil : (row.dinner.id, index + 1) })
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                Rectangle().fill(Club.hairline).frame(height: 1)
+                SpacedCaps(text: "\(volume.title) · \(String(volume.year))", size: 11, color: Club.cream)
+                    .fixedSize()
+                Rectangle().fill(Club.hairline).frame(height: 1)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(volume.title), \(String(volume.year))")
+            .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(dinners) { dinner in
+                    NavigationLink(value: dinner) { DinnerTile(dinner: dinner, rank: ranks[dinner.id]) }
+                        .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.top, 22)
+        .padding(.bottom, 10)
+    }
+}
+
 private struct DinnerTile: View {
     let dinner: Dinner
-    @Environment(ClubStore.self) private var store
+    /// The club's rank in the dinner's Volume, once someone has placed it.
+    let rank: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -73,8 +108,8 @@ private struct DinnerTile: View {
                 .frame(height: 130)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .topLeading) {
-                    if let rank = store.standings.firstIndex(where: { $0.dinner.id == dinner.id }), store.standings[rank].average != nil {
-                        Text("\(rank + 1)")
+                    if let rank {
+                        Text("\(rank)")
                             .font(Club.serif(16))
                             .foregroundStyle(Club.black)
                             .frame(width: 28, height: 28)
@@ -217,7 +252,8 @@ struct DinnerDetailView: View {
 
     @ViewBuilder
     private func rankings(_ dinner: Dinner) -> some View {
-        let rows = store.standings
+        // Its own Volume's order, whichever Volume the other tabs are on.
+        let rows = store.standings(in: dinner.volume)
         let index = rows.firstIndex { $0.dinner.id == dinner.id }
         let row = index.map { rows[$0] }
         VStack(alignment: .leading, spacing: 14) {

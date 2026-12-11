@@ -135,13 +135,20 @@ final class ClubStore {
     var volume: Volume? {
         volumes.first { $0.id == volumeID } ?? volumes.first { $0.id == Volume.of(.now).id } ?? volumes.last
     }
-    var dinners: [Dinner] {
-        guard let volume else { return [] }
-        return clubDinners.filter { $0.volume == volume }.sorted { $0.date > $1.date }
+    var dinners: [Dinner] { volume.map(dinners(in:)) ?? [] }
+    var standings: [Standings.Row] { volume.map(standings(in:)) ?? [] }
+
+    /// A Volume's dinners, newest first.
+    func dinners(in volume: Volume) -> [Dinner] {
+        clubDinners.filter { $0.volume == volume }.sorted { $0.date > $1.date }
     }
-    var standings: [Standings.Row] {
-        guard let volume else { return [] }
-        return Standings.club(dinners: dinners, rankings: clubRankings.filter { $0.volumeID == volume.id })
+    /// The club's order for a Volume.
+    func standings(in volume: Volume) -> [Standings.Row] {
+        Standings.club(dinners: dinners(in: volume), rankings: clubRankings.filter { $0.volumeID == volume.id })
+    }
+    /// Every Volume that has dinners, newest first, with its dinners (newest first).
+    var dinnersByVolume: [VolumeDinners] {
+        volumes.reversed().map { VolumeDinners(volume: $0, dinners: dinners(in: $0)) }.filter { !$0.dinners.isEmpty }
     }
 
     /// Only what members wrote counts as the club's. Dinners stay when the member who added
@@ -445,4 +452,11 @@ extension Array where Element: Identifiable, Element.ID == String {
     mutating func upsert(_ item: Element) {
         if let index = firstIndex(where: { $0.id == item.id }) { self[index] = item } else { append(item) }
     }
+}
+
+/// One Volume and its dinners, for the Dinners gallery.
+struct VolumeDinners: Identifiable {
+    let volume: Volume
+    let dinners: [Dinner]
+    var id: String { volume.id }
 }
