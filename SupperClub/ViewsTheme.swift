@@ -4,7 +4,7 @@
 //
 //  The look, from the club's merch: near-black, cream embroidery-coloured type, a classic
 //  serif (Baskerville) for names and numbers, wide-spaced capitals for labels, and thin cream
-//  rules. Shared pieces: the wordmark, the Volume label, member initials, the guests' badge, cards.
+//  rules. Shared pieces: the wordmark, the Volume header, member initials, the guests' badge, cards.
 //
 
 import SwiftUI
@@ -71,17 +71,21 @@ struct Wordmark: View {
     }
 }
 
-/// "— VOLUME II · 2026 —".
-struct VolumeLabel: View {
-    let volume: Volume?
-    var size: CGFloat = 11
+/// Heads one Volume's part of a page that runs through every Volume: its name between rules
+/// that run to the edges.
+struct VolumeHeader: View {
+    let volume: Volume
 
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(Club.faint).frame(width: 18, height: 1)
-            SpacedCaps(text: volume.map { "Volume \(Volume.roman($0.number)) · \(String($0.year))" } ?? "Volume I", size: size, color: Club.muted)
-            Rectangle().fill(Club.faint).frame(width: 18, height: 1)
+        HStack(spacing: 12) {
+            Rectangle().fill(Club.hairline).frame(height: 1)
+            SpacedCaps(text: "\(volume.title) · \(String(volume.year))", size: 11, color: Club.cream)
+                .fixedSize()
+            Rectangle().fill(Club.hairline).frame(height: 1)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(volume.title), \(String(volume.year))")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

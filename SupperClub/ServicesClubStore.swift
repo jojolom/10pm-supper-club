@@ -160,13 +160,17 @@ final class ClubStore {
     func member(_ id: String) -> Member? { snapshot.members.first { $0.id == id } }
     func dinner(_ id: String) -> Dinner? { clubDinners.first { $0.id == id } }
 
-    func ranking(for memberID: String) -> Ranking? {
-        guard let volume else { return nil }
-        return clubRankings.first { $0.memberID == memberID && $0.volumeID == volume.id }
+    func ranking(for memberID: String, in volume: Volume) -> Ranking? {
+        clubRankings.first { $0.memberID == memberID && $0.volumeID == volume.id }
     }
 
+    /// A member's list for the Volume on screen.
     func list(for memberID: String) -> (ranked: [Dinner], new: [Dinner]) {
-        Standings.list(for: memberID, dinners: dinners, ranking: ranking(for: memberID))
+        volume.map { list(for: memberID, in: $0) } ?? ([], [])
+    }
+
+    func list(for memberID: String, in volume: Volume) -> (ranked: [Dinner], new: [Dinner]) {
+        Standings.list(for: memberID, dinners: dinners(in: volume), ranking: ranking(for: memberID, in: volume))
     }
 
     /// Members' reviews with a note or best dish, for the dinner's notes.
@@ -374,9 +378,9 @@ final class ClubStore {
         persist { try await $0.delete(dinner) }
     }
 
-    /// My order for the Volume on screen, best first (every dinner listed counts as placed).
-    func setMyOrder(_ dinnerIDs: [String]) {
-        guard isMember, let volume else { return }
+    /// My order for a Volume, best first (every dinner listed counts as placed).
+    func setMyOrder(_ dinnerIDs: [String], in volume: Volume) {
+        guard isMember else { return }
         let ranking = Ranking(memberID: meID, volumeID: volume.id, order: dinnerIDs)
         edit {
             $0.rankings.removeAll { $0.id == ranking.id }

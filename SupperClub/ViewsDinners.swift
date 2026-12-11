@@ -76,15 +76,7 @@ private struct VolumeSection: View {
         let ranks: [String: Int] = Dictionary(uniqueKeysWithValues: store.standings(in: volume).enumerated()
             .compactMap { index, row -> (String, Int)? in row.average == nil ? nil : (row.dinner.id, index + 1) })
         VStack(spacing: 16) {
-            HStack(spacing: 12) {
-                Rectangle().fill(Club.hairline).frame(height: 1)
-                SpacedCaps(text: "\(volume.title) · \(String(volume.year))", size: 11, color: Club.cream)
-                    .fixedSize()
-                Rectangle().fill(Club.hairline).frame(height: 1)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(volume.title), \(String(volume.year))")
-            .accessibilityAddTraits(.isHeader)
+            VolumeHeader(volume: volume)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(dinners) { dinner in
                     NavigationLink(value: dinner) { DinnerTile(dinner: dinner, rank: ranks[dinner.id]) }

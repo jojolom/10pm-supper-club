@@ -2,10 +2,11 @@
 //  ViewsRankings.swift
 //  10PM Supper Club
 //
-//  The rankings: the Club's (everyone's lists combined by average position, each person's spot
-//  shown under it), My List (your own order: drag a dinner up or down; new dinners wait at the
-//  bottom until you place them), and Members (anyone's list, side by side with the club's, with
-//  their category scores under each dinner; for the founder, people asking to join).
+//  The rankings: the Club's (every Volume in one scroll, each ordered by everyone's lists
+//  combined by average position, each person's spot shown under it), My List (your own order
+//  for each Volume: drag a dinner up or down; new dinners wait at the bottom until you place
+//  them), and Members (anyone's list for one Volume, side by side with the club's, with their
+//  category scores under each dinner; for the founder, people asking to join).
 //
 
 import SwiftUI
@@ -16,29 +17,32 @@ struct ClubRankingView: View {
     @Environment(ClubStore.self) private var store
 
     var body: some View {
-        ClubPage(title: "The Club") {
+        ClubPage(title: "The Club", showsVolumeSwitcher: false) {
             ScrollView {
                 VStack(spacing: 22) {
-                    VStack(spacing: 14) {
-                        Wordmark(scale: 0.9)
-                        VolumeLabel(volume: store.volume)
-                    }
-                    .padding(.top, 18)
-                    .padding(.bottom, 6)
+                    Wordmark(scale: 0.9)
+                        .padding(.top, 18)
+                        .padding(.bottom, 6)
 
                     if !store.isMember { GuestNote() }
 
-                    let rows = store.standings
-                    if rows.isEmpty {
+                    // Every Volume in one scroll, newest first, each ranked on its own.
+                    let sections = store.dinnersByVolume
+                    if sections.isEmpty {
                         EmptyState(title: "No dinners yet",
-                                   message: store.isMember ? "Add the first dinner of the Volume from the Dinners tab." : "The club hasn't been out this Volume yet.")
+                                   message: store.isMember ? "Add the first dinner from the Dinners tab." : "The club hasn't been out yet.")
                     } else {
-                        VStack(spacing: 10) {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                NavigationLink(value: row.dinner) {
-                                    ClubRow(rank: index + 1, row: row)
+                        ForEach(sections) { section in
+                            VStack(spacing: 10) {
+                                VolumeHeader(volume: section.volume)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 4)
+                                ForEach(Array(store.standings(in: section.volume).enumerated()), id: \.element.id) { index, row in
+                                    NavigationLink(value: row.dinner) {
+                                        ClubRow(rank: index + 1, row: row)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                         Text("Ranked by average spot across everyone's lists.")
@@ -137,19 +141,19 @@ private struct ClubRow: View {
 
 struct MyListView: View {
     @Environment(ClubStore.self) private var store
-    /// The order on screen; saved after every move.
-    @State private var order: [Dinner] = []
+    /// The order on screen for each Volume I was at, newest Volume first; saved after every move.
+    @State private var lists: [VolumeDinners] = []
     @State private var newIDs: Set<String> = []
 
     var body: some View {
-        ClubPage(title: "My List") {
+        ClubPage(title: "My List", showsVolumeSwitcher: false) {
             List {
                 Section {
                     VStack(spacing: 6) {
                         Text("Your ranking")
                             .font(Club.serif(26))
                             .foregroundStyle(Club.cream)
-                        Text(newIDs.isEmpty ? "Hold and drag to move a dinner up or down." : "New dinners are at the bottom. Drag them into place.")
+                        Text(newIDs.isEmpty ? "Hold and drag to move a dinner up or down." : "New dinners are at the bottom of their Volume. Drag them into place.")
                             .font(Club.italic(15))
                             .foregroundStyle(Club.muted)
                             .multilineTextAlignment(.center)
@@ -160,23 +164,30 @@ struct MyListView: View {
                     .listRowSeparator(.hidden)
                 }
 
-                if order.isEmpty {
+                if lists.isEmpty {
                     EmptyState(title: "Nothing to rank", message: "Dinners you were at show up here.")
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                } else {
+                }
+                // One section per Volume: a dinner moves only within its own Volume's list.
+                ForEach(lists) { list in
                     Section {
-                        ForEach(Array(order.enumerated()), id: \.element.id) { index, dinner in
+                        ForEach(Array(list.dinners.enumerated()), id: \.element.id) { index, dinner in
                             MyListRow(rank: index + 1, dinner: dinner, isNew: newIDs.contains(dinner.id))
                                 .listRowBackground(Club.card)
                                 .listRowSeparatorTint(Club.hairline)
                         }
-                        .onMove(perform: move)
+                        .onMove { move(in: list.volume, from: $0, to: $1) }
+                    } header: {
+                        VolumeHeader(volume: list.volume)
+                            .textCase(nil)
+                            .padding(.top, 6)
+                            .padding(.bottom, 4)
                     }
-                    if !newIDs.isEmpty {
+                    if list.dinners.contains(where: { newIDs.contains($0.id) }) {
                         Section {
                             Button {
-                                save()
+                                save(list.volume)
                             } label: {
                                 SpacedCaps(text: "Keep this order", size: 12, color: Club.black)
                                     .frame(maxWidth: .infinity)
@@ -192,26 +203,38 @@ struct MyListView: View {
             .listStyle(.insetGrouped)
             .environment(\.editMode, .constant(.active))
             .onAppear(perform: load)
-            .onChange(of: store.dinners) { load() }
-            .onChange(of: store.volume?.id) { load() }
+            .onChange(of: store.dinnersByVolume.flatMap(\.dinners)) { load() }
         }
     }
 
     private func load() {
-        let list = store.list(for: store.meID)
-        order = list.ranked + list.new
-        newIDs = Set(list.new.map(\.id))
+        var lists: [VolumeDinners] = []
+        var newIDs: Set<String> = []
+        for volume in store.volumes.reversed() {
+            let list = store.list(for: store.meID, in: volume)
+            guard !(list.ranked.isEmpty && list.new.isEmpty) else { continue }
+            lists.append(VolumeDinners(volume: volume, dinners: list.ranked + list.new))
+            newIDs.formUnion(list.new.map(\.id))
+        }
+        self.lists = lists
+        self.newIDs = newIDs
     }
 
-    private func move(from source: IndexSet, to destination: Int) {
-        withAnimation(.snappy) { order.move(fromOffsets: source, toOffset: destination) }
-        save()
+    private func move(in volume: Volume, from source: IndexSet, to destination: Int) {
+        guard let index = lists.firstIndex(where: { $0.volume == volume }) else { return }
+        var dinners = lists[index].dinners
+        dinners.move(fromOffsets: source, toOffset: destination)
+        withAnimation(.snappy) { lists[index] = VolumeDinners(volume: volume, dinners: dinners) }
+        save(volume)
     }
 
-    /// Everything on screen counts as placed once you've moved something or kept the order.
-    private func save() {
-        store.setMyOrder(order.map(\.id))
-        withAnimation { newIDs = [] }
+    /// Everything in a Volume's list counts as placed once you've moved something in it or kept
+    /// its order.
+    private func save(_ volume: Volume) {
+        guard let list = lists.first(where: { $0.volume == volume }) else { return }
+        store.setMyOrder(list.dinners.map(\.id), in: volume)
+        let placed = Set(list.dinners.map(\.id))
+        withAnimation { newIDs.subtract(placed) }
     }
 }
 
